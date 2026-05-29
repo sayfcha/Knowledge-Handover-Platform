@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.key
+credentials.json
+
+# Build output
+dist/
+build/
+.next/
+out/
+
+# Captured media & generated knowledge (dev/local only — do not commit)
+data/recordings/*
+data/transcripts/*
+data/knowledge-base/*
+!data/**/.gitkeep
+*.mp4
+*.mov
+*.webm
+*.mkv
+
+# Logs / OS / editor
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
