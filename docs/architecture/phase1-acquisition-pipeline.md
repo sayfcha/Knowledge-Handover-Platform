@@ -1,135 +1,141 @@
-# PROJET : Agent IA de Knowledge Transfer — Phase 1 (Pipeline d'acquisition)
+# PROJECT: Knowledge-Transfer AI Agent — Phase 1 (Acquisition pipeline)
 
-> Brief autonome destiné à être exécuté par un agent Claude. Il contient le contexte,
-> l'architecture validée, la stack et les directives d'exécution étape par étape,
-> sans dépendance à une conversation antérieure.
+> Self-contained brief meant to be executed by a Claude agent. It contains the context,
+> the validated architecture, the stack, and the step-by-step execution directives, with
+> no dependency on a prior conversation.
 
-## Contexte
-Application desktop (type "Cluely") qui capture le savoir-faire opérationnel d'un
-employé sur son poste : capture d'écran en continu + OCR + overlay pour annotations
-manuelles. Objectif Phase 1 : construire UNIQUEMENT le pipeline d'acquisition et de
-structuration des données (PAS l'exploitation IA finale, qui viendra en Phase 2).
+> **Implementation status:** Phase 1 is implemented in [`apps/recorder/`](../../apps/recorder).
+> Built and validated 2026-05-29. See its [README](../../apps/recorder/README.md) to build/run.
 
-## Contraintes NON négociables
-1. CROSS-PLATFORM : doit tourner sur macOS ET Windows.
-2. SELF-CONTAINED : l'utilisateur double-clique et lance, RIEN d'autre à installer
-   (pas de Python, pas de runtime externe). Tout doit être bundlé dans l'app.
-3. Inspiration archi : clones open-source de Cluely (ex. Electron + React + Vite + TS +
-   Tailwind + modules natifs). On réutilise ce type de shell et on personnalise
-   l'overlay + la logique d'extraction.
+## Context
+A desktop application ("Cluely"-style) that captures an employee's operational know-how at
+their workstation: continuous screen capture + OCR + an overlay for manual annotations.
+Phase 1 goal: build ONLY the data acquisition and structuring pipeline (NOT the final AI
+exploitation, which comes in Phase 2).
 
-## Stack VALIDÉE (100% JS/TS, tout bundlé)
-- Shell desktop : Electron
-- UI : React + Vite + TypeScript + Tailwind CSS
-- Capture écran : Electron `desktopCapturer` (cross-platform ; utilise ScreenCaptureKit
-  sous macOS et l'API Windows automatiquement)
-- OCR : tesseract.js (WASM, bundlé, zéro dépendance externe) — placé derrière une
-  interface `OcrEngine` pour pouvoir brancher un module natif plus tard si besoin de perf
-- Frame diffing : hash perceptuel (ex. via un calcul de hash sur image redimensionnée,
-  ou la lib `pixelmatch`) pour ne traiter que les écrans qui changent réellement
-- Stockage : SQLite via `better-sqlite3` (natif bundlé, pas de serveur) + frames sur disque
-- IPC : interne Electron (main ↔ renderer) + worker thread pour l'OCR (ne jamais bloquer l'UI)
-- Packaging : electron-builder → .dmg (Mac) + installeur NSIS .exe (Windows), autonomes
+## Non-negotiable constraints
+1. CROSS-PLATFORM: must run on macOS AND Windows.
+2. SELF-CONTAINED: the user double-clicks and launches, with NOTHING else to install
+   (no Python, no external runtime). Everything must be bundled in the app.
+3. Architecture inspiration: open-source Cluely clones (e.g. Electron + React + Vite + TS +
+   Tailwind + native modules). We reuse that kind of shell and customize the overlay +
+   extraction logic.
 
-## Architecture cible
+## VALIDATED stack (100% JS/TS, all bundled)
+- Desktop shell: Electron
+- UI: React + Vite + TypeScript + Tailwind CSS
+- Screen capture: Electron `desktopCapturer` (cross-platform; uses ScreenCaptureKit on
+  macOS and the Windows API automatically)
+- OCR: tesseract.js (WASM, bundled, zero external dependency) — placed behind an
+  `OcrEngine` interface so a native module can be plugged in later if perf requires it
+- Frame diffing: perceptual hash (e.g. a hash computed on a downscaled image, or the
+  `pixelmatch` lib) so only screens that actually change get processed
+- Storage: SQLite. **Note:** the validated choice was `better-sqlite3`, but it does not
+  compile against Electron 42's V8, so the implementation uses **`node-sqlite3-wasm`** (a
+  WASM build of SQLite, file-backed, synchronous) — same schema, behind the same `Store`
+  interface, with zero native build. Frames are stored as PNG files on disk.
+- IPC: internal Electron (main ↔ renderer) + a worker thread for OCR (never block the UI)
+- Packaging: electron-builder → .dmg (Mac) + NSIS .exe installer (Windows), standalone
+
+## Target architecture
 
 ```
 Electron Main process
- ├─ CaptureService    : desktopCapturer, cadence ~1 fps, frame-diff → émet des frames
- ├─ ExtractionWorker  : worker thread, tesseract.js OCR + parsing → produit CaptureEvent
- └─ Store             : better-sqlite3 (métadonnées/OCR) + frames PNG/JPEG sur disque
+ ├─ CaptureService    : desktopCapturer, ~1 fps cadence, frame-diff → emits frames
+ ├─ ExtractionWorker  : worker thread, tesseract.js OCR + parsing → produces CaptureEvent
+ └─ Store             : node-sqlite3-wasm (metadata/OCR) + frames as PNG/JPEG on disk
 Renderer process
- └─ Overlay UI (React) : fenêtre flottante transparente always-on-top
-                         - champ notes, tags, explication de l'action en cours
-                         - indicateur de capture (point rouge), bouton pause
-                         - statut du pipeline
+ └─ Overlay UI (React) : floating, transparent, always-on-top window
+                         - notes field, tags, description of the current action
+                         - capture indicator (red dot), pause button
+                         - pipeline status
 ```
 
-## Contrat de données pivot (à définir en premier, partagé partout)
+## Pivot data contract (define first, shared everywhere)
 ```typescript
 interface CaptureEvent {
   id: string;
   sessionId: string;
   timestamp: number;          // epoch ms
-  screenshotPath: string;     // chemin du fichier frame sur disque
-  activeApp?: string;         // nom de l'app au premier plan si dispo
+  screenshotPath: string;     // path of the frame file on disk
+  activeApp?: string;         // foreground app name if available
   activeWindowTitle?: string;
-  ocrBlocks: OcrBlock[];      // texte extrait
-  annotation?: Annotation;    // contexte manuel saisi par l'utilisateur (optionnel)
+  ocrBlocks: OcrBlock[];      // extracted text
+  annotation?: Annotation;    // manual context entered by the user (optional)
 }
 interface OcrBlock { text: string; bbox: [number, number, number, number]; confidence: number; }
 interface Annotation { note?: string; tags?: string[]; actionDescription?: string; }
 ```
 
-Ce schéma est le pivot : il rend la Phase 2 (IA) indépendante du reste.
+This schema is the pivot: it makes Phase 2 (AI) independent from the rest.
 
-## Schéma SQLite
+## SQLite schema
 - table `session`   : id, started_at, ended_at, os, device_label
 - table `frame`     : id, session_id, timestamp, screenshot_path, active_app, active_window_title
 - table `ocr_block` : id, frame_id, text, bbox_x, bbox_y, bbox_w, bbox_h, confidence
 - table `annotation`: id, frame_id, note, tags(json), action_description, created_at
 
-## Structure de dossiers attendue
+## Expected folder structure
+The app lives in `apps/recorder/` within this monorepo. Layout:
 ```
-KnowledgeTransfer/
+apps/recorder/
 ├─ package.json
-├─ electron-builder.yml         # config packaging Mac + Windows
+├─ electron-builder.yml         # Mac + Windows packaging config
 ├─ tsconfig.json
-├─ vite.config.ts
-├─ tailwind.config.js / postcss.config.js
+├─ electron.vite.config.ts
+├─ postcss.config.mjs           # Tailwind v4 (CSS-first, no JS config needed)
 ├─ electron/
-│  ├─ main.ts                   # entrée main process, création fenêtres
-│  ├─ preload.ts                # bridge sécurisé contextIsolation
+│  ├─ main.ts                   # main process entry, window creation
+│  ├─ preload.ts                # secure contextIsolation bridge
 │  ├─ services/
 │  │  ├─ CaptureService.ts      # desktopCapturer + cadence + frame-diff
 │  │  ├─ extraction/
-│  │  │  ├─ OcrEngine.ts        # interface abstraite
-│  │  │  ├─ TesseractEngine.ts  # implémentation tesseract.js
-│  │  │  └─ extraction.worker.ts# worker thread OCR
-│  │  └─ Store.ts               # better-sqlite3 + écriture frames
-│  └─ ipc/channels.ts           # noms des canaux IPC typés
+│  │  │  ├─ OcrEngine.ts        # abstract interface
+│  │  │  ├─ TesseractEngine.ts  # tesseract.js implementation
+│  │  │  ├─ extraction.worker.ts# OCR worker thread
+│  │  │  └─ OcrPipeline.ts      # worker host + bounded backpressure
+│  │  └─ Store.ts               # node-sqlite3-wasm + frame writes
+│  └─ ipc/channels.ts           # typed IPC channel names
 ├─ src/                         # renderer (React overlay)
 │  ├─ main.tsx
 │  ├─ App.tsx
 │  ├─ components/
 │  │  ├─ Overlay.tsx
 │  │  ├─ AnnotationPanel.tsx    # notes / tags / action
-│  │  └─ CaptureIndicator.tsx   # point rouge + pause + consentement
-│  └─ types.ts                  # CaptureEvent, OcrBlock, Annotation (partagé)
+│  │  └─ CaptureIndicator.tsx   # red dot + pause + consent
+│  └─ env.d.ts
 └─ shared/
-   └─ types.ts                  # contrat de données partagé main+renderer
+   └─ types.ts                  # data contract shared by main + renderer
 ```
 
-## Exigences de confidentialité / consentement (DÈS le squelette)
-- Indicateur visible quand la capture est active (point rouge dans l'overlay).
-- Bouton Pause/Reprendre la capture, accessible en permanence.
-- Au premier lancement : écran de consentement explicite avant toute capture.
-- (à prévoir) liste d'exclusion d'apps sensibles (gestionnaires de mots de passe, banque).
-- Tout reste 100% local (rien envoyé sur le réseau en Phase 1).
+## Privacy / consent requirements (from the skeleton onward)
+- Visible indicator when capture is active (red dot in the overlay).
+- Pause/Resume capture button, available at all times.
+- On first launch: explicit consent screen before any capture.
+- Exclusion list for sensitive apps (password managers, banking).
+- Everything stays 100% local (nothing sent over the network in Phase 1).
 
-## DIRECTIVES D'EXÉCUTION (ordre conseillé)
-1. Créer le dossier `~/Desktop/KnowledgeTransfer` (ou autre chemin choisi). NE PAS
-   toucher à d'autres projets existants.
-2. Init projet Electron + Vite + React + TS. Recommandé : template `electron-vite`
-   (`npm create @quick-start/electron`) qui câble déjà main/preload/renderer + build.
-   Activer `contextIsolation: true` et un preload sécurisé (pas de nodeIntegration).
-3. Ajouter Tailwind (init config + directives dans le CSS).
-4. Définir d'ABORD `shared/types.ts` (le contrat CaptureEvent ci-dessus).
-5. Implémenter `Store.ts` (better-sqlite3, création des tables, écriture frame+ocr+annotation).
-6. Implémenter `CaptureService.ts` : capture via desktopCapturer à ~1 fps, frame-diff
-   (skip si image quasi identique à la précédente), sauvegarde fichier + insert `frame`.
-7. Implémenter l'OCR : `OcrEngine` (interface) + `TesseractEngine` + `extraction.worker.ts`
-   en worker thread ; à chaque frame retenue → OCR → insert `ocr_block` → émettre CaptureEvent.
-8. Construire l'Overlay React : fenêtre transparente, frameless, always-on-top
-   (`transparent:true, frame:false, alwaysOnTop:true`), draggable ; panneau d'annotation
-   (note + tags + description action) qui écrit dans `annotation` lié à la dernière frame.
-9. Ajouter l'indicateur de capture + bouton pause + écran de consentement initial.
-10. Câbler le packaging electron-builder (targets : dmg pour mac, nsis pour win).
-11. Vérifier : `npm run dev` lance l'app + overlay ; les frames + OCR atterrissent en base ;
-    une annotation manuelle est bien persistée et liée à une frame.
+## EXECUTION DIRECTIVES (recommended order)
+1. Create the app folder. Do NOT touch other existing projects.
+2. Init an Electron + Vite + React + TS project. Enable `contextIsolation: true` and a
+   secure preload (no `nodeIntegration`).
+3. Add Tailwind (config + CSS directives).
+4. Define `shared/types.ts` FIRST (the CaptureEvent contract above).
+5. Implement `Store.ts` (create tables, write frame + ocr + annotation).
+6. Implement `CaptureService.ts`: capture via desktopCapturer at ~1 fps, frame-diff
+   (skip if the image is nearly identical to the previous one), file save + `frame` insert.
+7. Implement OCR: `OcrEngine` (interface) + `TesseractEngine` + `extraction.worker.ts`
+   in a worker thread; for each retained frame → OCR → insert `ocr_block` → emit CaptureEvent.
+8. Build the React overlay: transparent, frameless, always-on-top window
+   (`transparent:true, frame:false, alwaysOnTop:true`), draggable; annotation panel
+   (note + tags + action description) that writes into `annotation` linked to the last frame.
+9. Add the capture indicator + pause button + initial consent screen.
+10. Wire up electron-builder packaging (targets: dmg for mac, nsis for win).
+11. Verify: `npm run dev` launches the app + overlay; frames + OCR land in the DB;
+    a manual annotation is persisted and linked to a frame.
 
-## À NE PAS faire en Phase 1
-- Pas d'appels à un LLM / pas d'exploitation IA des données (c'est la Phase 2).
-- Pas de backend serveur ni d'envoi réseau.
-- Pas de module natif custom maintenant (tesseract.js suffit ; garder l'interface OcrEngine
-  pour brancher du natif plus tard si la perf l'exige).
+## NOT to be done in Phase 1
+- No LLM calls / no AI exploitation of the data (that is Phase 2).
+- No backend server and no network transmission.
+- No custom native module for now (tesseract.js is enough; keep the OcrEngine interface to
+  plug in native code later if perf requires it).

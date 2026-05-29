@@ -1,0 +1,46 @@
+{
+  "name": "@relay/recorder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Relay — knowledge-transfer capture app (Phase 1: acquisition pipeline). Cross-platform Electron overlay that captures screen frames, runs OCR, and stores structured CaptureEvents locally.",
+  "author": "Start-Hack-Bangers",
+  "license": "UNLICENSED",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "fetch:ocr-data": "node scripts/fetch-tessdata.mjs",
+    "pack:dir": "electron-vite build && electron-builder --dir",
+    "dist:mac": "electron-vite build && electron-builder --mac",
+    "dist:win": "electron-vite build && electron-builder --win"
+  },
+  "dependencies": {
+    "@electron-toolkit/utils": "^4.0.0",
+    "node-sqlite3-wasm": "^0.8.57",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0"
+  },
+  "optionalDependencies": {
+    "get-windows": "^9.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.19",
+    "@types/react": "^19.2.15",
+    "@types/react-dom": "^19.2.3",
+    "@tailwindcss/postcss": "^4.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^42.3.0",
+    "electron-builder": "^26.8.1",
+    "electron-vite": "^5.0.0",
+    "postcss": "^8.5.6",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^6.0.3",
+    "vite": "^7.3.3"
+  }
+}

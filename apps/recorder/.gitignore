@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+release/
+dist/
+
+# Bundled OCR model (downloaded via `npm run fetch:ocr-data`; large binary, not committed)
+resources/tessdata/
+
+# Logs / OS
+*.log
+.DS_Store

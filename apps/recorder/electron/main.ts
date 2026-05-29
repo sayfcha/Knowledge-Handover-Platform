@@ -1,0 +1,348 @@
+import { app, BrowserWindow, desktopCapturer, ipcMain, screen, systemPreferences } from 'electron'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { electronApp, is, optimizer } from '@electron-toolkit/utils'
+import { IPC } from './ipc/channels'
+import { Store } from './services/Store'
+import { Settings } from './services/Settings'
+import { CaptureService, type FrameProduced } from './services/CaptureService'
+import { OcrPipeline, type OcrResult } from './services/extraction/OcrPipeline'
+import { isActiveWindowAvailable } from './services/ActiveWindow'
+import type {
+  AnnotationInput,
+  CaptureEvent,
+  PermissionStatus,
+  PipelineError,
+  PipelineStats,
+  ScreenAuth
+} from '../shared/types'
+
+let mainWindow: BrowserWindow | null = null
+let store: Store
+let settings: Settings
+let capture: CaptureService
+let ocr: OcrPipeline
+let currentSessionId: string | null = null
+
+const stats: PipelineStats = {
+  state: 'idle',
+  sessionId: null,
+  framesCaptured: 0,
+  framesSkipped: 0,
+  ocrBlocksTotal: 0,
+  ocrBacklog: 0,
+  lastFrameId: null,
+  lastEventAt: null
+}
+
+/* ----------------------------- paths ----------------------------- */
+
+function dataDir(): string {
+  return join(app.getPath('userData'), 'data')
+}
+function tessdataDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'tessdata')
+    : join(app.getAppPath(), 'resources', 'tessdata')
+}
+
+/* --------------------------- helpers ----------------------------- */
+
+function pushStats(): void {
+  stats.ocrBacklog = ocr ? ocr.backlog() : 0
+  mainWindow?.webContents.send(IPC.StatsUpdate, stats)
+}
+
+function sendError(scope: PipelineError['scope'], message: string): void {
+  const err: PipelineError = { scope, message, at: Date.now() }
+  mainWindow?.webContents.send(IPC.PipelineError, err)
+}
+
+function getPermissionStatus(): PermissionStatus {
+  let screenAuth: ScreenAuth = 'granted'
+  if (process.platform === 'darwin') {
+    try {
+      screenAuth = systemPreferences.getMediaAccessStatus('screen') as ScreenAuth
+    } catch {
+      screenAuth = 'unknown'
+    }
+  }
+  return { screen: screenAuth, activeWindow: isActiveWindowAvailable() }
+}
+
+/* --------------------------- pipeline ---------------------------- */
+
+function buildPipeline(): void {
+  settings = new Settings()
+  store = new Store(join(dataDir(), 'recorder.db'))
+
+  capture = new CaptureService(store, settings, {
+    fps: 1,
+    framesDir: join(dataDir(), 'frames')
+  })
+
+  const ocrCacheDir = join(dataDir(), 'ocr-cache')
+  mkdirSync(ocrCacheDir, { recursive: true }) // tesseract.js' node cache adapter doesn't mkdir
+  ocr = new OcrPipeline({
+    workerPath: join(__dirname, 'extraction.worker.js'),
+    langPath: tessdataDir(),
+    cachePath: ocrCacheDir,
+    language: 'eng'
+  })
+
+  capture.on('frame', (frame: FrameProduced) => {
+    stats.framesCaptured += 1
+    stats.lastFrameId = frame.id
+    ocr.submit(frame)
+    pushStats()
+  })
+  capture.on('skip', () => {
+    stats.framesSkipped += 1
+    pushStats()
+  })
+  capture.on('error', (message: string) => sendError('capture', message))
+
+  ocr.on('result', ({ frame, blocks }: OcrResult) => {
+    try {
+      store.insertOcrBlocks(frame.id, blocks)
+      stats.ocrBlocksTotal += blocks.length
+    } catch (err) {
+      sendError('store', err instanceof Error ? err.message : String(err))
+    }
+    const event: CaptureEvent = {
+      id: frame.id,
+      sessionId: frame.sessionId,
+      timestamp: frame.timestamp,
+      screenshotPath: frame.screenshotPath,
+      activeApp: frame.activeApp,
+      activeWindowTitle: frame.activeWindowTitle,
+      ocrBlocks: blocks
+    }
+    stats.lastEventAt = Date.now()
+    mainWindow?.webContents.send(IPC.CaptureEvent, event)
+    pushStats()
+  })
+  ocr.on('dropped', () => {
+    // Backpressure drop: the frame's PNG + DB row are already persisted (valid acquisition
+    // data; OCR can be backfilled in Phase 2). It was already counted in framesCaptured, so
+    // do NOT also count it as skipped — just refresh the backlog gauge.
+    pushStats()
+  })
+  ocr.on('error', (message: string) => sendError('ocr', message))
+}
+
+/* ----------------------------- IPC ------------------------------- */
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.ConsentGet, () => settings.getConsent())
+  ipcMain.handle(IPC.ConsentSet, (_e, granted: boolean) => {
+    const value = settings.setConsent(Boolean(granted))
+    if (!value && capture.getState() !== 'idle') stopCapture()
+    return value
+  })
+
+  ipcMain.handle(IPC.PermissionStatus, () => getPermissionStatus())
+  ipcMain.handle(IPC.PermissionRequestScreen, async () => {
+    // On macOS the screen-recording prompt is raised by the first getSources call.
+    try {
+      await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+    } catch {
+      // ignored — status is read back below
+    }
+    return getPermissionStatus()
+  })
+
+  ipcMain.handle(IPC.CaptureStart, () => startCapture())
+  ipcMain.handle(IPC.CapturePause, () => {
+    capture.pause()
+    stats.state = capture.getState()
+    pushStats()
+    return stats
+  })
+  ipcMain.handle(IPC.CaptureResume, () => {
+    // Defense-in-depth: never resume capture without consent.
+    if (!settings.getConsent()) {
+      sendError('session', 'Resume blocked: consent has not been given.')
+      return stats
+    }
+    capture.resume()
+    stats.state = capture.getState()
+    pushStats()
+    return stats
+  })
+  ipcMain.handle(IPC.CaptureStop, () => stopCapture())
+  ipcMain.handle(IPC.StatsGet, () => stats)
+
+  ipcMain.handle(IPC.AnnotationSave, (_e, raw: unknown) => {
+    // Renderer-supplied: validate/coerce at the trust boundary (TS types are erased).
+    const input = raw as Partial<AnnotationInput> | null
+    if (!input || typeof input.frameId !== 'string' || !store.frameExists(input.frameId)) {
+      return { ok: false }
+    }
+    const clean: AnnotationInput = {
+      frameId: input.frameId,
+      note: typeof input.note === 'string' ? input.note : undefined,
+      actionDescription:
+        typeof input.actionDescription === 'string' ? input.actionDescription : undefined,
+      tags: Array.isArray(input.tags)
+        ? input.tags.filter((t): t is string => typeof t === 'string')
+        : undefined
+    }
+    store.upsertAnnotation(clean)
+    return { ok: true }
+  })
+
+  ipcMain.handle(IPC.ExclusionGet, () => settings.getExclusions())
+  ipcMain.handle(IPC.ExclusionSet, (_e, apps: unknown) =>
+    settings.setExclusions(
+      Array.isArray(apps) ? apps.filter((a): a is string => typeof a === 'string') : []
+    )
+  )
+}
+
+function startCapture(): PipelineStats {
+  if (!settings.getConsent()) {
+    sendError('session', 'Capture blocked: consent has not been given.')
+    return stats
+  }
+  if (capture.getState() === 'running') return stats
+  if (capture.getState() === 'paused') {
+    capture.resume()
+    stats.state = capture.getState()
+    pushStats()
+    return stats
+  }
+  // Brand-new session: zero the per-session counters so they don't leak across sessions.
+  stats.framesCaptured = 0
+  stats.framesSkipped = 0
+  stats.ocrBlocksTotal = 0
+  stats.ocrBacklog = 0
+  stats.lastFrameId = null
+  stats.lastEventAt = null
+  currentSessionId = store.createSession({
+    os: `${process.platform} ${process.arch}`,
+    deviceLabel: app.getPath('home').split(/[\\/]/).pop() ?? 'device'
+  })
+  stats.sessionId = currentSessionId
+  capture.start(currentSessionId)
+  stats.state = capture.getState()
+  pushStats()
+  return stats
+}
+
+function stopCapture(): PipelineStats {
+  capture.stop()
+  if (currentSessionId) {
+    store.endSession(currentSessionId)
+    currentSessionId = null
+  }
+  stats.state = capture.getState()
+  stats.sessionId = null
+  pushStats()
+  return stats
+}
+
+/* ---------------------------- window ----------------------------- */
+
+function createWindow(): void {
+  const primary = screen.getPrimaryDisplay()
+  const { workArea } = primary
+  const width = 380
+  const height = 600
+
+  mainWindow = new BrowserWindow({
+    width,
+    height,
+    minWidth: 320,
+    minHeight: 420,
+    x: workArea.x + workArea.width - width - 24,
+    y: workArea.y + 24,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: true,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+
+  // Lock the window down: deny popups and block any navigation away from the app shell.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env['ELECTRON_RENDERER_URL']
+    const allowed = devUrl ? url.startsWith(devUrl) : url.startsWith('file://')
+    if (!allowed) event.preventDefault()
+  })
+
+  mainWindow.setAlwaysOnTop(true, 'screen-saver')
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    void mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+/* --------------------------- lifecycle --------------------------- */
+
+let isQuitting = false
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  app.whenReady().then(() => {
+    electronApp.setAppUserModelId('com.relay.recorder')
+    app.on('browser-window-created', (_e, window) => optimizer.watchWindowShortcuts(window))
+
+    buildPipeline()
+    registerIpc()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('before-quit', (event) => {
+    if (isQuitting) return
+    // Defer the quit until the OCR worker is cleanly torn down, then quit for real.
+    event.preventDefault()
+    isQuitting = true
+    void (async () => {
+      try {
+        capture?.stop()
+        if (currentSessionId) store?.endSession(currentSessionId)
+        await ocr?.terminate()
+        store?.close()
+      } catch {
+        // best-effort cleanup
+      } finally {
+        app.quit()
+      }
+    })()
+  })
+}
