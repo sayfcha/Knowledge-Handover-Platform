@@ -24,6 +24,7 @@ data/transcripts/*
 data/knowledge-base/*
 !data/**/.gitkeep
 services/catalog/generated/
+services/analysis/data/
 *.mp4
 *.mov
 *.webm

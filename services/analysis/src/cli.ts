@@ -11,13 +11,16 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { analyzeSession, type AnalysisResult } from './pipeline'
-import { MockModelProvider } from './provider'
+import { createProvider } from './select-provider'
+import { buildHandbook, type Handbook } from './handbook'
 import { runHarness, type HarnessMetrics } from './harness'
 import { DEFAULT_PIPELINE_CONFIG } from './schemas'
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..')
 const REPO_ROOT = resolve(HERE, '../../..')
 const CATALOG_DIR = join(REPO_ROOT, 'services', 'catalog', 'generated')
+const KB_DIR = join(REPO_ROOT, 'services', 'catalog', 'knowledge-base')
+const ANALYSIS_DB = join(REPO_ROOT, 'services', 'analysis', 'data', 'relay-analysis.db')
 
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2)
@@ -27,6 +30,9 @@ async function main(): Promise<void> {
       break
     case 'analyze':
       await cmdAnalyze(rest)
+      break
+    case 'teach':
+      await cmdTeach(rest)
       break
     default:
       usage()
@@ -39,10 +45,11 @@ function usage(): void {
     [
       'Relay analysis pipeline',
       '',
-      '  tsx src/cli.ts harness                 Run + score the pipeline on the sample session',
-      '  tsx src/cli.ts analyze <db> [session]  Analyze a recorder SQLite DB → SOPs',
+      '  tsx src/cli.ts harness                 Run + score the pipeline on the sample session (mock)',
+      '  tsx src/cli.ts analyze <db> [session]  Analyze a recorder SQLite DB → SOPs + handbook',
+      '  tsx src/cli.ts teach [query]           Recall a catalogued job-process handbook (teacher)',
       '',
-      'Default model: MockModelProvider (offline, deterministic).'
+      'Model provider via RELAY_MODEL_PROVIDER=claude-cli|mock (default mock, offline).'
     ].join('\n')
   )
 }
@@ -75,13 +82,9 @@ async function cmdAnalyze(rest: string[]): Promise<void> {
       return
     }
     const frames = store.readSession(sessionId)
-    console.log(`\n▶ Analyzing session ${sessionId} (${frames.length} frames, mock model)…\n`)
-    const result = await analyzeSession(
-      sessionId,
-      frames,
-      new MockModelProvider(),
-      DEFAULT_PIPELINE_CONFIG
-    )
+    const provider = createProvider()
+    console.log(`\n▶ Analyzing session ${sessionId} (${frames.length} frames)…\n`)
+    const result = await analyzeSession(sessionId, frames, provider, DEFAULT_PIPELINE_CONFIG)
     store.writeAnalysis(result)
     printSelection(result)
     printSops(result)
@@ -90,9 +93,47 @@ async function cmdAnalyze(rest: string[]): Promise<void> {
       `\n✅ Persisted ${result.windows.length} windows, ${result.events.length} events, ` +
         `${result.activities.length} activities, ${result.sops.length} SOPs to the DB.`
     )
-    console.log(`📁 SOP JSON written to ${written}\n`)
+    console.log(`📁 SOP JSON written to ${written}`)
+
+    // Consolidate the session's SOPs into one living job-process handbook + catalog it.
+    const handbook = buildHandbook(result)
+    const mdPath = writeHandbook(handbook)
+    const { KnowledgeStore } = await import('./knowledge-store')
+    const kb = new KnowledgeStore(ANALYSIS_DB)
+    try {
+      kb.upsert(handbook, sessionId, Date.now())
+    } finally {
+      kb.close()
+    }
+    console.log(`\n📘 Handbook "${handbook.title}" (${handbook.category}) → ${mdPath}`)
+    console.log(`🗄  Catalogued in ${ANALYSIS_DB} (recall it with: ./run.sh teach "${handbook.category}")\n`)
   } finally {
     store.close()
+  }
+}
+
+/** Teacher retrieval: pull the catalogued handbook the new employee needs from the KB. */
+async function cmdTeach(rest: string[]): Promise<void> {
+  const query = rest.join(' ').trim() || undefined
+  const { KnowledgeStore } = await import('./knowledge-store')
+  const kb = new KnowledgeStore(ANALYSIS_DB)
+  try {
+    const hit = kb.find(query)
+    if (!hit) {
+      const all = kb.list()
+      if (all.length === 0) {
+        console.log('No catalogued job processes yet. Run `analyze` first.')
+      } else {
+        console.log(`No match for "${query ?? ''}". Known processes:`)
+        for (const p of all) console.log(`  - ${p.title} (${p.category})`)
+      }
+      process.exitCode = 1
+      return
+    }
+    console.log(`\n🎓 Teacher recalling: ${hit.title} (${hit.category})\n`)
+    console.log(hit.handbookMd)
+  } finally {
+    kb.close()
   }
 }
 
@@ -151,6 +192,15 @@ function writeCatalog(result: AnalysisResult): string {
   const index = result.sops.map((s) => ({ id: s.id, title: s.title, steps: s.steps.length }))
   writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 2))
   return dir
+}
+
+/** Write the living handbook to knowledge-base/<slug>/<slug>.md (one dir per job function). */
+function writeHandbook(h: Handbook): string {
+  const dir = join(KB_DIR, h.slug)
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `${h.slug}.md`)
+  writeFileSync(file, h.markdown)
+  return file
 }
 
 main().catch((err) => {

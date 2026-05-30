@@ -221,14 +221,22 @@ function toView(f: FrameRecord): FrameView {
   }
 }
 
-/** Representative example values for the SOP (verified ones only). */
+/**
+ * Representative example values for the SOP. We KEEP every captured value (verified or not):
+ * with a strong VLM perceiver the model's own reading is a trustworthy verbatim channel, and
+ * our OCR is poor — so OCR non-verification must NOT blank the example values (that would gut
+ * the handbook). OCR-verified values still win on key collisions; unverified ones are surfaced
+ * but flagged per-step via `verifiedVerbatim` (M3 = flag, don't drop).
+ */
 function mergeVerifiedValues(events: EventDescription[]): Record<string, string> {
-  const out: Record<string, string> = {}
+  const all: Record<string, string> = {}
+  const verified: Record<string, string> = {}
   for (const ev of events) {
     for (const [k, v] of Object.entries(ev.dataParams)) {
-      if (!(k in out) && valueVerified(ev, v)) out[k] = v
+      if (!(k in all)) all[k] = v
+      if (!(k in verified) && valueVerified(ev, v)) verified[k] = v
     }
   }
-  return out
+  return { ...all, ...verified }
 }
 

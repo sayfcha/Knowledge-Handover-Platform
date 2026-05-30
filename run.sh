@@ -2,16 +2,17 @@
 #
 # Relay — one-stop run script.
 #
-#   ./run.sh setup            Install deps for the recorder app + analysis service
-#   ./run.sh record           Launch the capture app (Electron overlay, dev mode)
-#   ./run.sh harness          Offline demo: score the Phase-2 pipeline on the sample session
-#   ./run.sh demo             Seed a throwaway DB and analyze it (no capture app needed)
-#   ./run.sh analyze [db] [session]
-#                             Analyze a real recorder DB → SOPs into DB + catalog JSON.
-#                             Defaults to the recorder's local DB if no path is given.
+#   ./run.sh setup                    Install deps for the recorder app + analysis service
+#   ./run.sh record                   Launch the capture app (Electron overlay, dev mode)
+#   ./run.sh harness                  Offline demo: score the Phase-2 pipeline on the sample session
+#   ./run.sh demo                     Seed a throwaway DB and analyze it (mock, no capture app needed)
+#   ./run.sh analyze [db] [session]   Analyze a recorder DB with the REAL VLM (claude -p) →
+#                                     SOPs + a living job-process handbook + SQLite catalog
+#   ./run.sh analyze:mock [db] [...]  Same, offline mock (compare against the VLM)
+#   ./run.sh teach [query]            Teacher recalls a catalogued job-process handbook
 #
-# Phase-1 acquisition stays 100% local/offline. Phase-2 analysis runs against the offline
-# mock model by default (no API key); real Claude drops in behind the ModelProvider seam.
+# Phase-1 acquisition stays 100% local/offline. Phase-2 analysis defaults to the offline mock
+# (no API key); `analyze` switches to the real Claude CLI behind the ModelProvider seam.
 
 set -euo pipefail
 
@@ -28,6 +29,10 @@ esac
 
 info() { printf '\033[1;36m▶ %s\033[0m\n' "$*"; }
 err()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; }
+
+usage() {
+  sed -n '4,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
 
 ensure_deps() {
   local dir="$1"
@@ -55,7 +60,7 @@ cmd_record() {
 
 cmd_harness() {
   ensure_deps "$ANALYSIS"
-  (cd "$ANALYSIS" && npm run harness)
+  (cd "$ANALYSIS" && RELAY_MODEL_PROVIDER=mock npm run harness)
 }
 
 cmd_demo() {
@@ -63,11 +68,13 @@ cmd_demo() {
   local db="/tmp/relay-demo/recorder.db"
   info "Seeding a throwaway recorder DB at ${db}..."
   (cd "$ANALYSIS" && npx tsx scripts/seed-test-db.ts "$db")
-  (cd "$ANALYSIS" && npm run analyze -- "$db")
+  (cd "$ANALYSIS" && RELAY_MODEL_PROVIDER=mock npm run analyze -- "$db")
 }
 
+# provider = mock|claude-cli (passed as $1), then [db] [session]
 cmd_analyze() {
   ensure_deps "$ANALYSIS"
+  local provider="$1"; shift
   local db="${1:-$DEFAULT_DB}"
   local session="${2:-}"
   if [ ! -f "$db" ]; then
@@ -76,31 +83,36 @@ cmd_analyze() {
     err "    ./run.sh analyze /path/to/recorder.db [sessionId]"
     exit 1
   fi
-  info "Analyzing ${db} ${session:+(session ${session})}..."
+  info "Analyzing ${db} ${session:+(session ${session})} with provider=${provider}..."
   if [ -n "$session" ]; then
-    (cd "$ANALYSIS" && npm run analyze -- "$db" "$session")
+    (cd "$ANALYSIS" && RELAY_MODEL_PROVIDER="$provider" npm run analyze -- "$db" "$session")
   else
-    (cd "$ANALYSIS" && npm run analyze -- "$db")
+    (cd "$ANALYSIS" && RELAY_MODEL_PROVIDER="$provider" npm run analyze -- "$db")
   fi
+}
+
+cmd_teach() {
+  ensure_deps "$ANALYSIS"
+  (cd "$ANALYSIS" && npx tsx src/cli.ts teach "$@")
 }
 
 main() {
   local sub="${1:-}"
   shift || true
   case "$sub" in
-    setup)   cmd_setup ;;
-    record)  cmd_record ;;
-    harness) cmd_harness ;;
-    demo)    cmd_demo ;;
-    analyze) cmd_analyze "$@" ;;
+    setup)        cmd_setup ;;
+    record)       cmd_record ;;
+    harness)      cmd_harness ;;
+    demo)         cmd_demo ;;
+    analyze)      cmd_analyze "${RELAY_MODEL_PROVIDER:-claude-cli}" "$@" ;;
+    analyze:mock) cmd_analyze mock "$@" ;;
+    teach)        cmd_teach "$@" ;;
     ""|-h|--help|help)
-      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-      ;;
+      usage ;;
     *)
       err "Unknown command: $sub"
-      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-      exit 1
-      ;;
+      usage
+      exit 1 ;;
   esac
 }
 
