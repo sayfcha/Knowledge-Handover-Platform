@@ -33,6 +33,11 @@ export function buildHandbook(result: AnalysisResult): Handbook {
   const values: Record<string, string> = {}
   for (const s of sops) for (const [k, v] of Object.entries(s.dataParams)) if (!(k in values)) values[k] = v
 
+  // Per-frame app/window from the events, so the procedure can be sectioned by app even when
+  // the whole recording is one window (e.g. a video with no app metadata — the VLM infers it).
+  const ctxOf = new Map<string, { app?: string; window?: string }>()
+  for (const ev of result.events) ctxOf.set(ev.frameId, { app: ev.contextParams.app, window: ev.contextParams.window })
+
   const steps: Handbook['steps'] = []
   const lines: string[] = [
     `# ${title}`,
@@ -48,14 +53,13 @@ export function buildHandbook(result: AnalysisResult): Handbook {
   let n = 0
   let lastCtx = ''
   for (const sop of sops) {
-    const ctx = sop.contextParams.window
-      ? `${sop.contextParams.app ?? ''} — ${sop.contextParams.window}`.trim()
-      : sop.contextParams.app ?? ''
-    if (ctx && ctx !== lastCtx) {
-      lines.push('', `**In ${ctx}:**`)
-      lastCtx = ctx
-    }
     for (const st of sop.steps) {
+      const meta = (st.screenshotRef && ctxOf.get(st.screenshotRef)) || sop.contextParams
+      const ctx = meta.window ? `${meta.app ?? ''} — ${meta.window}`.replace(/^ — /, '').trim() : meta.app ?? ''
+      if (ctx && ctx !== lastCtx) {
+        lines.push('', `**In ${ctx}:**`)
+        lastCtx = ctx
+      }
       n += 1
       const vals =
         st.dataParams && Object.keys(st.dataParams).length

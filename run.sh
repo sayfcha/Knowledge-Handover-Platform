@@ -31,7 +31,18 @@ info() { printf '\033[1;36m▶ %s\033[0m\n' "$*"; }
 err()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; }
 
 usage() {
-  sed -n '4,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  cat >&2 <<'EOF'
+Relay — one-stop run script.
+
+  ./run.sh setup                    Install deps for the recorder app + analysis service
+  ./run.sh record                   Launch the capture app (Electron overlay, dev mode)
+  ./run.sh video <file> [--fps N]   Ingest a screen-recording video → recorder DB (then analyze)
+  ./run.sh harness                  Offline mock: score the Phase-2 pipeline on the sample session
+  ./run.sh demo                     Seed a throwaway DB and analyze it (mock, no capture app needed)
+  ./run.sh analyze [db] [session]   Analyze a recorder DB with the REAL VLM (claude -p)
+  ./run.sh analyze:mock [db] [...]  Same, offline mock (compare against the VLM)
+  ./run.sh teach [query]            Teacher recalls a catalogued job-process handbook
+EOF
 }
 
 ensure_deps() {
@@ -91,6 +102,17 @@ cmd_analyze() {
   fi
 }
 
+cmd_video() {
+  ensure_deps "$ANALYSIS"
+  local video="${1:-}"
+  if [ -z "$video" ] || [ ! -f "$video" ]; then
+    err "usage: ./run.sh video <video-file> [--fps N] [--out db] [--session id]"
+    exit 1
+  fi
+  shift
+  (cd "$ANALYSIS" && npx tsx scripts/ingest-video.ts "$video" "$@")
+}
+
 cmd_teach() {
   ensure_deps "$ANALYSIS"
   (cd "$ANALYSIS" && npx tsx src/cli.ts teach "$@")
@@ -102,6 +124,7 @@ main() {
   case "$sub" in
     setup)        cmd_setup ;;
     record)       cmd_record ;;
+    video)        cmd_video "$@" ;;
     harness)      cmd_harness ;;
     demo)         cmd_demo ;;
     analyze)      cmd_analyze "${RELAY_MODEL_PROVIDER:-claude-cli}" "$@" ;;
