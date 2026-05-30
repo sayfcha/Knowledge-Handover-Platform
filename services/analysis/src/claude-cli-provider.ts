@@ -157,7 +157,8 @@ function callClaude(prompt: string, opts: { allowRead: boolean }, timeoutMs: num
   if (process.env.RELAY_CLAUDE_MODEL) args.push('--model', process.env.RELAY_CLAUDE_MODEL)
 
   return new Promise<string>((resolve, reject) => {
-    const child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    // shell:true on Windows so the `claude` .cmd/.exe shim resolves (plain spawn ENOENTs).
+    const child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32' })
     let out = ''
     let err = ''
     const timer = setTimeout(() => {

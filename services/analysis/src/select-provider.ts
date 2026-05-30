@@ -23,7 +23,8 @@ export function createProvider(): ModelProvider {
 
 function claudeAvailable(): boolean {
   try {
-    return spawnSync('claude', ['--version'], { timeout: 5000 }).status === 0
+    // shell:true on Windows so the `claude` .cmd/.exe shim resolves (plain spawn ENOENTs).
+    return spawnSync('claude', ['--version'], { timeout: 5000, shell: process.platform === 'win32' }).status === 0
   } catch {
     return false
   }

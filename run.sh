@@ -65,7 +65,7 @@ cmd_setup() {
 
 cmd_record() {
   ensure_deps "$RECORDER"
-  info "Launching the capture overlay (grant macOS Screen Recording on first run)..."
+  info "Launching the capture overlay (grant screen-recording permission on first run if prompted)..."
   (cd "$RECORDER" && npm run dev)
 }
 
