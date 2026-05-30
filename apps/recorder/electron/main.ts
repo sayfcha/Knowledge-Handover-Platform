@@ -211,6 +211,14 @@ function registerIpc(): void {
       Array.isArray(apps) ? apps.filter((a): a is string => typeof a === 'string') : []
     )
   )
+
+  // The overlay reports its rendered card height so the frameless window hugs the content
+  // (glassy card stays small by default, grows only when settings expand).
+  ipcMain.handle(IPC.WindowResize, (_e, height: unknown) => {
+    if (!mainWindow || typeof height !== 'number' || !Number.isFinite(height)) return
+    const [w] = mainWindow.getContentSize()
+    mainWindow.setContentSize(w, Math.min(900, Math.max(48, Math.ceil(height))))
+  })
 }
 
 function startCapture(): PipelineStats {
@@ -260,14 +268,14 @@ function stopCapture(): PipelineStats {
 function createWindow(): void {
   const primary = screen.getPrimaryDisplay()
   const { workArea } = primary
-  const width = 380
-  const height = 600
+  const width = 340
+  const height = 170 // initial; the renderer reports its real height and main hugs it.
 
   mainWindow = new BrowserWindow({
     width,
     height,
-    minWidth: 320,
-    minHeight: 420,
+    minWidth: 300,
+    minHeight: 48,
     x: workArea.x + workArea.width - width - 24,
     y: workArea.y + 24,
     show: false,

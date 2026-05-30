@@ -105,6 +105,9 @@ export interface RecorderApi {
   getExclusions: () => Promise<string[]>
   setExclusions: (apps: string[]) => Promise<string[]>
 
+  /** Ask main to resize the overlay window's content height to hug the card. */
+  resizeHeight: (height: number) => Promise<void>
+
   // push subscriptions (return an unsubscribe fn)
   onCaptureEvent: (cb: (event: CaptureEvent) => void) => () => void
   onStats: (cb: (stats: PipelineStats) => void) => () => void

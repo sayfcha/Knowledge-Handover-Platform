@@ -18,13 +18,13 @@ export function ConsentScreen({ permission, onAccept }: Props): JSX.Element {
   const macDenied = permission?.screen === 'denied' || permission?.screen === 'restricted'
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-700/60 bg-slate-900/85 p-4 text-slate-100 backdrop-blur-md">
+    <div className="flex flex-col rounded-2xl border border-white/10 bg-slate-950/55 p-4 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
       <div className="drag mb-3 flex items-center gap-2">
         <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />
         <h1 className="text-sm font-semibold">Relay Recorder — Consent</h1>
       </div>
 
-      <div className="no-drag flex-1 space-y-3 overflow-y-auto pr-1">
+      <div className="no-drag max-h-[60vh] space-y-3 overflow-y-auto pr-1">
         <p className="text-xs leading-relaxed text-slate-300">
           Relay captures how you perform your job so the knowledge can be transferred to a
           new hire. Before anything is recorded, please review and accept:

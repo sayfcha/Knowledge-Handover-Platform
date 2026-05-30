@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import type {
   CaptureEvent,
+  CaptureState,
   PermissionStatus,
   PipelineError,
   PipelineStats
@@ -22,14 +23,15 @@ interface Props {
   onRevokeConsent: () => void
 }
 
-function Metric({ label, value }: { label: string; value: number }): JSX.Element {
-  return (
-    <div className="rounded-md bg-slate-800/60 px-2 py-1.5 text-center">
-      <div className="text-sm font-semibold text-slate-100">{value}</div>
-      <div className="text-[10px] uppercase tracking-wide text-slate-400">{label}</div>
-    </div>
-  )
+const DOT: Record<CaptureState, string> = {
+  running: 'bg-red-500 recording-dot',
+  paused: 'bg-amber-400',
+  idle: 'bg-slate-500'
 }
+const LABEL: Record<CaptureState, string> = { running: 'Recording', paused: 'Paused', idle: 'Idle' }
+
+const FIELD =
+  'w-full resize-none rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/60 focus:outline-none'
 
 export function Overlay(props: Props): JSX.Element {
   const { stats, lastEvent, lastError, exclusions } = props
@@ -40,34 +42,39 @@ export function Overlay(props: Props): JSX.Element {
     setExclText(exclusions.join('\n'))
   }, [exclusions])
 
-  const ocrPreview = lastEvent?.ocrBlocks
-    .map((b) => b.text)
-    .filter(Boolean)
-    .slice(0, 6)
-    .join('\n')
+  // Just the first non-empty line of the latest extracted text — a live pulse of progress.
+  const firstLine = lastEvent?.ocrBlocks.map((b) => b.text.trim()).find(Boolean)
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-700/60 bg-slate-900/85 text-slate-100 backdrop-blur-md">
-      {/* Header / drag handle */}
-      <div className="drag flex items-center justify-between px-3 pt-3 pb-2">
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950/55 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
+      {/* Slim header / drag handle */}
+      <div className="drag flex items-center justify-between px-3 pt-2.5 pb-1.5">
         <div className="flex items-center gap-2">
-          <span
-            className={`inline-block h-2.5 w-2.5 rounded-full ${
-              stats.state === 'running' ? 'bg-red-500 recording-dot' : 'bg-slate-500'
-            }`}
-          />
-          <h1 className="text-sm font-semibold">Relay Recorder</h1>
+          <span className={`inline-block h-2 w-2 rounded-full ${DOT[stats.state]}`} />
+          <span className="text-xs font-semibold tracking-wide text-slate-200">
+            {LABEL[stats.state]}
+          </span>
         </div>
-        <button
-          onClick={() => window.close()}
-          className="no-drag rounded px-1.5 text-slate-400 hover:text-slate-100"
-          title="Close"
-        >
-          ✕
-        </button>
+        <div className="no-drag flex items-center gap-0.5 text-slate-400">
+          <button
+            onClick={() => setShowSettings((v) => !v)}
+            title="Settings"
+            className={`rounded px-1 hover:text-slate-100 ${showSettings ? 'text-slate-100' : ''}`}
+          >
+            ⚙
+          </button>
+          <button
+            onClick={() => window.close()}
+            title="Close"
+            className="rounded px-1 hover:text-slate-100"
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
-      <div className="no-drag flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+      {/* Section 1 — controls */}
+      <div className="px-3 pb-2.5">
         <CaptureIndicator
           state={stats.state}
           onStart={props.onStart}
@@ -75,54 +82,36 @@ export function Overlay(props: Props): JSX.Element {
           onResume={props.onResume}
           onStop={props.onStop}
         />
+      </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
-          <Metric label="Frames" value={stats.framesCaptured} />
-          <Metric label="Skipped" value={stats.framesSkipped} />
-          <Metric label="OCR" value={stats.ocrBlocksTotal} />
-          <Metric label="Queue" value={stats.ocrBacklog} />
+      {/* Section 2 — data extraction (first line only) */}
+      <div className="no-drag px-3 pb-3">
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-wide text-slate-400">Data extraction</span>
+          <span className="text-[10px] tabular-nums text-slate-500">{stats.framesCaptured} frames</span>
         </div>
-
-        {/* Active context */}
-        <div className="rounded-md bg-slate-800/40 px-2.5 py-2 text-xs">
-          <div className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-400">
-            Active window
-          </div>
-          <div className="truncate text-slate-200">
-            {lastEvent?.activeApp ?? '—'}
-            {lastEvent?.activeWindowTitle ? ` · ${lastEvent.activeWindowTitle}` : ''}
-          </div>
+        <div className="truncate rounded-lg border border-white/5 bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-200">
+          {firstLine || (stats.state === 'running' ? 'Reading the screen…' : 'No text extracted yet.')}
         </div>
+      </div>
 
-        {/* OCR preview */}
-        <div className="rounded-md bg-slate-800/40 px-2.5 py-2">
-          <div className="mb-1 text-[10px] uppercase tracking-wide text-slate-400">
-            Latest extracted text
-          </div>
-          <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-snug text-slate-300">
-            {ocrPreview || 'No text extracted yet.'}
-          </pre>
-        </div>
+      {/* Settings — hidden by default, opened with the gear (nothing removed, just tucked away) */}
+      {showSettings && (
+        <div className="no-drag space-y-3 border-t border-white/10 px-3 py-3">
+          <AnnotationPanel frameId={stats.lastFrameId} />
 
-        <AnnotationPanel frameId={stats.lastFrameId} />
-
-        {/* Exclusions */}
-        <div>
-          <button
-            onClick={() => setShowSettings((v) => !v)}
-            className="text-[11px] font-medium text-slate-400 hover:text-slate-200"
-          >
-            {showSettings ? '▾ Hide excluded apps' : '▸ Excluded apps (privacy)'}
-          </button>
-          {showSettings && (
-            <div className="mt-2 space-y-2">
-              <textarea
-                value={exclText}
-                onChange={(e) => setExclText(e.target.value)}
-                rows={4}
-                placeholder="One app name per line"
-                className="w-full resize-none rounded-md border border-slate-700 bg-slate-800/70 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-              />
+          <div className="space-y-2">
+            <div className="text-[10px] uppercase tracking-wide text-slate-400">
+              Excluded apps (privacy)
+            </div>
+            <textarea
+              value={exclText}
+              onChange={(e) => setExclText(e.target.value)}
+              rows={3}
+              placeholder="One app name per line"
+              className={FIELD}
+            />
+            <div className="flex items-center justify-between">
               <button
                 onClick={() =>
                   props.onSaveExclusions(
@@ -132,24 +121,20 @@ export function Overlay(props: Props): JSX.Element {
                       .filter(Boolean)
                   )
                 }
-                className="rounded-md bg-slate-700 px-3 py-1 text-xs font-semibold text-slate-100 hover:bg-slate-600"
+                className="rounded-md bg-white/10 px-3 py-1 text-xs font-semibold text-slate-100 hover:bg-white/20"
               >
                 Save list
               </button>
+              <button
+                onClick={props.onRevokeConsent}
+                className="text-[11px] font-medium text-rose-400 hover:text-rose-300"
+              >
+                Stop &amp; revoke consent
+              </button>
             </div>
-          )}
+          </div>
         </div>
-
-        {/* Consent revocation — stops capture and returns to the consent gate */}
-        <div className="border-t border-slate-700/50 pt-2">
-          <button
-            onClick={props.onRevokeConsent}
-            className="text-[11px] font-medium text-red-400 hover:text-red-300"
-          >
-            Stop recording &amp; revoke consent
-          </button>
-        </div>
-      </div>
+      )}
 
       {lastError && (
         <div className="border-t border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type JSX } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import type {
   CaptureEvent,
   PermissionStatus,
@@ -7,6 +7,26 @@ import type {
 } from '../shared/types'
 import { ConsentScreen } from './components/ConsentScreen'
 import { Overlay } from './components/Overlay'
+
+/** Measures the rendered card and tells main to resize the frameless window to hug it. */
+function AutoSize({ children }: { children: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const report = (): void => void window.api.resizeHeight(el.offsetHeight)
+    report()
+    const ro = new ResizeObserver(report)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // p-2 leaves room for the card's shadow; this padded box is what the window sizes to.
+  return (
+    <div ref={ref} className="p-2">
+      {children}
+    </div>
+  )
+}
 
 const INITIAL_STATS: PipelineStats = {
   state: 'idle',
@@ -72,31 +92,32 @@ export default function App(): JSX.Element {
     setExclusionsState(await window.api.setExclusions(apps))
   }, [])
 
+  let content: JSX.Element
   if (consent === null) {
-    return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-300">
+    content = (
+      <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-6 text-sm text-slate-300 shadow-2xl backdrop-blur-2xl">
         Loading…
       </div>
     )
+  } else if (!consent) {
+    content = <ConsentScreen permission={permission} onAccept={handleConsent} />
+  } else {
+    content = (
+      <Overlay
+        stats={stats}
+        permission={permission}
+        lastEvent={lastEvent}
+        lastError={lastError}
+        exclusions={exclusions}
+        onStart={start}
+        onPause={pause}
+        onResume={resume}
+        onStop={stop}
+        onSaveExclusions={saveExclusions}
+        onRevokeConsent={revokeConsent}
+      />
+    )
   }
 
-  if (!consent) {
-    return <ConsentScreen permission={permission} onAccept={handleConsent} />
-  }
-
-  return (
-    <Overlay
-      stats={stats}
-      permission={permission}
-      lastEvent={lastEvent}
-      lastError={lastError}
-      exclusions={exclusions}
-      onStart={start}
-      onPause={pause}
-      onResume={resume}
-      onStop={stop}
-      onSaveExclusions={saveExclusions}
-      onRevokeConsent={revokeConsent}
-    />
-  )
+  return <AutoSize>{content}</AutoSize>
 }

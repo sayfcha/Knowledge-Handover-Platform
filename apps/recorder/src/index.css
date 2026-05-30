@@ -5,9 +5,14 @@
 @source "./**/*.{ts,tsx}";
 
 html,
-body,
-#root {
+body {
   height: 100%;
+}
+
+/* #root is content-height (not forced 100%) so the overlay card can hug its content and the
+   frameless window resizes to match — keeps the glass card small by default. */
+#root {
+  height: auto;
 }
 
 body {

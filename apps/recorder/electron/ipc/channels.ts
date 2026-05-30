@@ -13,6 +13,7 @@ export const IPC = {
   AnnotationSave: 'annotation:save',
   ExclusionGet: 'exclusion:get',
   ExclusionSet: 'exclusion:set',
+  WindowResize: 'window:resize',
 
   // main -> renderer (send / on)
   CaptureEvent: 'capture:event',

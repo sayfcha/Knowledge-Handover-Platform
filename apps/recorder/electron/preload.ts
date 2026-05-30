@@ -26,6 +26,8 @@ const api: RecorderApi = {
   getExclusions: () => ipcRenderer.invoke(IPC.ExclusionGet),
   setExclusions: (apps) => ipcRenderer.invoke(IPC.ExclusionSet, apps),
 
+  resizeHeight: (height) => ipcRenderer.invoke(IPC.WindowResize, height),
+
   onCaptureEvent: (cb) => subscribe(IPC.CaptureEvent, cb),
   onStats: (cb) => subscribe(IPC.StatsUpdate, cb),
   onError: (cb) => subscribe(IPC.PipelineError, cb)
