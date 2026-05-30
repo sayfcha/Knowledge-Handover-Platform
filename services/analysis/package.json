@@ -1,0 +1,20 @@
+{
+  "name": "@relay/analysis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay Phase-2 analysis: two-stage VLM-perceives / LLM-structures pipeline that turns captured frames into teachable SOPs. Runs offline against a mock model provider by default; Claude drops in behind the ModelProvider seam.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "harness": "tsx src/cli.ts harness",
+    "analyze": "tsx src/cli.ts analyze"
+  },
+  "dependencies": {
+    "node-sqlite3-wasm": "^0.8.57"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.19",
+    "tsx": "^4.20.6",
+    "typescript": "^6.0.3"
+  }
+}

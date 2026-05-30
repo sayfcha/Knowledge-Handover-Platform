@@ -58,6 +58,22 @@ function sendError(scope: PipelineError['scope'], message: string): void {
   mainWindow?.webContents.send(IPC.PipelineError, err)
 }
 
+/** Build and push a CaptureEvent to the overlay. Called once on capture (empty OCR) and
+ *  again when OCR enrichment lands; the renderer keys on the latest event per frame. */
+function emitCaptureEvent(frame: FrameProduced, ocrBlocks: CaptureEvent['ocrBlocks']): void {
+  const event: CaptureEvent = {
+    id: frame.id,
+    sessionId: frame.sessionId,
+    timestamp: frame.timestamp,
+    screenshotPath: frame.screenshotPath,
+    activeApp: frame.activeApp,
+    activeWindowTitle: frame.activeWindowTitle,
+    ocrBlocks
+  }
+  stats.lastEventAt = Date.now()
+  mainWindow?.webContents.send(IPC.CaptureEvent, event)
+}
+
 function getPermissionStatus(): PermissionStatus {
   let screenAuth: ScreenAuth = 'granted'
   if (process.platform === 'darwin') {
@@ -93,6 +109,10 @@ function buildPipeline(): void {
   capture.on('frame', (frame: FrameProduced) => {
     stats.framesCaptured += 1
     stats.lastFrameId = frame.id
+    // The pixel is the source of truth and is already persisted (PNG + DB row) by the time
+    // this fires. Emit the CaptureEvent NOW so the pipeline is never gated on OCR latency;
+    // OCR is a secondary, best-effort enrichment that arrives later (see ocr 'result').
+    emitCaptureEvent(frame, [])
     ocr.submit(frame)
     pushStats()
   })
@@ -103,23 +123,16 @@ function buildPipeline(): void {
   capture.on('error', (message: string) => sendError('capture', message))
 
   ocr.on('result', ({ frame, blocks }: OcrResult) => {
+    // Secondary channel: persist OCR as low-trust verbatim evidence, then re-emit the
+    // enriched event. Downstream is keyed by frame id, so this supersedes the empty-OCR
+    // event sent on capture. If OCR was dropped under backpressure the frame still stands.
     try {
       store.insertOcrBlocks(frame.id, blocks)
       stats.ocrBlocksTotal += blocks.length
     } catch (err) {
       sendError('store', err instanceof Error ? err.message : String(err))
     }
-    const event: CaptureEvent = {
-      id: frame.id,
-      sessionId: frame.sessionId,
-      timestamp: frame.timestamp,
-      screenshotPath: frame.screenshotPath,
-      activeApp: frame.activeApp,
-      activeWindowTitle: frame.activeWindowTitle,
-      ocrBlocks: blocks
-    }
-    stats.lastEventAt = Date.now()
-    mainWindow?.webContents.send(IPC.CaptureEvent, event)
+    emitCaptureEvent(frame, blocks)
     pushStats()
   })
   ocr.on('dropped', () => {

@@ -16,6 +16,9 @@ export interface FrameRow {
   screenshotPath: string
   activeApp?: string
   activeWindowTitle?: string
+  /** 64-bit perceptual dHash as a decimal string; lets Phase-2 analysis dedup
+   *  windows without re-decoding the PNG (the recorder already computes it). */
+  dhash?: string
 }
 
 export interface SessionCounts {
@@ -58,8 +61,8 @@ export class Store {
 
     this.stmtInsertFrame = this.db.prepare(
       `INSERT INTO frame
-         (id, session_id, timestamp, screenshot_path, active_app, active_window_title)
-       VALUES (?, ?, ?, ?, ?, ?)`
+         (id, session_id, timestamp, screenshot_path, active_app, active_window_title, dhash)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
     this.stmtInsertOcr = this.db.prepare(
       `INSERT INTO ocr_block (id, frame_id, text, bbox_x, bbox_y, bbox_w, bbox_h, confidence)
@@ -95,7 +98,8 @@ export class Store {
         timestamp           INTEGER NOT NULL,
         screenshot_path     TEXT NOT NULL,
         active_app          TEXT,
-        active_window_title TEXT
+        active_window_title TEXT,
+        dhash               TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_frame_session ON frame(session_id);
 
@@ -119,7 +123,94 @@ export class Store {
         action_description TEXT,
         created_at         INTEGER NOT NULL
       );
+
+      /* ---- Phase-2 analysis tables (written by services/analysis; created here so the
+         canonical schema is one place and analysis can assume they exist). Purely
+         additive — the acquisition tables above are unchanged. ---- */
+
+      CREATE TABLE IF NOT EXISTS window (
+        id                  TEXT PRIMARY KEY,
+        session_id          TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+        start_ts            INTEGER NOT NULL,
+        end_ts              INTEGER NOT NULL,
+        active_app          TEXT,
+        active_window_title TEXT,
+        frame_ids           TEXT NOT NULL   -- JSON array of frame ids
+      );
+      CREATE INDEX IF NOT EXISTS idx_window_session ON window(session_id);
+
+      CREATE TABLE IF NOT EXISTS event_description (
+        id             TEXT PRIMARY KEY,
+        window_id      TEXT NOT NULL REFERENCES window(id) ON DELETE CASCADE,
+        frame_id       TEXT NOT NULL REFERENCES frame(id) ON DELETE CASCADE,
+        timestamp      INTEGER NOT NULL,
+        action         TEXT NOT NULL,
+        target_widget  TEXT,
+        intent         TEXT,
+        summary        TEXT NOT NULL,
+        data_params    TEXT NOT NULL,       -- JSON
+        context_params TEXT NOT NULL,       -- JSON
+        evidence       TEXT NOT NULL,       -- JSON array of EvidenceRef
+        confidence     REAL NOT NULL,
+        model_version  TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_event_window ON event_description(window_id);
+      CREATE INDEX IF NOT EXISTS idx_event_frame ON event_description(frame_id);
+
+      CREATE TABLE IF NOT EXISTS activity (
+        id          TEXT PRIMARY KEY,
+        session_id  TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+        window_id   TEXT NOT NULL REFERENCES window(id) ON DELETE CASCADE,
+        label       TEXT NOT NULL,
+        event_ids   TEXT NOT NULL,          -- JSON array
+        start_ts    INTEGER NOT NULL,
+        end_ts      INTEGER NOT NULL,
+        context_key TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_activity_session ON activity(session_id);
+
+      CREATE TABLE IF NOT EXISTS sop (
+        id             TEXT PRIMARY KEY,
+        session_id     TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+        activity_id    TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+        title          TEXT NOT NULL,
+        trigger        TEXT NOT NULL,
+        decision_rules TEXT NOT NULL,       -- JSON
+        inputs         TEXT NOT NULL,       -- JSON
+        outputs        TEXT NOT NULL,       -- JSON
+        gotchas        TEXT NOT NULL,       -- JSON
+        context_params TEXT NOT NULL,       -- JSON
+        data_params    TEXT NOT NULL,       -- JSON
+        created_at     INTEGER NOT NULL,
+        model_version  TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sop_session ON sop(session_id);
+
+      CREATE TABLE IF NOT EXISTS step (
+        id                   TEXT PRIMARY KEY,
+        sop_id               TEXT NOT NULL REFERENCES sop(id) ON DELETE CASCADE,
+        position             INTEGER NOT NULL,
+        action               TEXT NOT NULL,
+        target_widget        TEXT,
+        evidence_ocr_snippet TEXT,
+        screenshot_ref       TEXT,
+        data_params          TEXT,          -- JSON
+        verified_verbatim    INTEGER        -- 0/1
+      );
+      CREATE INDEX IF NOT EXISTS idx_step_sop ON step(sop_id);
     `)
+
+    // Upgrade path: a `frame` table created before the dhash column existed needs it added
+    // (CREATE TABLE IF NOT EXISTS won't alter an existing table). Idempotent and safe.
+    if (!this.columnExists('frame', 'dhash')) {
+      this.db.exec('ALTER TABLE frame ADD COLUMN dhash TEXT;')
+    }
+  }
+
+  /** True if `column` is present on `table` (used to guard additive migrations). */
+  private columnExists(table: string, column: string): boolean {
+    const rows = this.db.all(`PRAGMA table_info(${table})`) as Array<{ name?: string }>
+    return rows.some((r) => r.name === column)
   }
 
   createSession(input: NewSession): string {
@@ -146,7 +237,8 @@ export class Store {
       frame.timestamp,
       frame.screenshotPath,
       frame.activeApp ?? null,
-      frame.activeWindowTitle ?? null
+      frame.activeWindowTitle ?? null,
+      frame.dhash ?? null
     ])
   }
 

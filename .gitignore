@@ -23,6 +23,7 @@ data/recordings/*
 data/transcripts/*
 data/knowledge-base/*
 !data/**/.gitkeep
+services/catalog/generated/
 *.mp4
 *.mov
 *.webm

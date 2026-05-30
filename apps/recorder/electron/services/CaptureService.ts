@@ -16,6 +16,9 @@ export interface FrameProduced {
   screenshotPath: string
   activeApp?: string
   activeWindowTitle?: string
+  /** The 64-bit dHash (decimal string) this frame was selected on — persisted so Phase-2
+   *  windowing can dedup without re-decoding the PNG. dHash stays a SELECTOR only. */
+  dhash: string
 }
 
 export type SkipReason = 'unchanged' | 'excluded' | 'no-source'
@@ -158,7 +161,8 @@ export class CaptureService extends EventEmitter {
         timestamp,
         screenshotPath,
         activeApp: win.app,
-        activeWindowTitle: win.title
+        activeWindowTitle: win.title,
+        dhash: hash.toString()
       }
       this.store.insertFrame({
         id: frame.id,
@@ -166,7 +170,8 @@ export class CaptureService extends EventEmitter {
         timestamp: frame.timestamp,
         screenshotPath: frame.screenshotPath,
         activeApp: frame.activeApp,
-        activeWindowTitle: frame.activeWindowTitle
+        activeWindowTitle: frame.activeWindowTitle,
+        dhash: frame.dhash
       })
 
       this.prevHash = hash
