@@ -18,6 +18,9 @@ import type {
 } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
+
+/** Fixed overlay width — only the height auto-fits (reading width back drifts on fractional DPI). */
+const OVERLAY_WIDTH = 340
 let store: Store
 let settings: Settings
 let capture: CaptureService
@@ -216,8 +219,10 @@ function registerIpc(): void {
   // (glassy card stays small by default, grows only when settings expand).
   ipcMain.handle(IPC.WindowResize, (_e, height: unknown) => {
     if (!mainWindow || typeof height !== 'number' || !Number.isFinite(height)) return
-    const [w] = mainWindow.getContentSize()
-    mainWindow.setContentSize(w, Math.min(900, Math.max(48, Math.ceil(height))))
+    const h = Math.min(900, Math.max(48, Math.ceil(height)))
+    const [, curH] = mainWindow.getContentSize()
+    if (h === curH) return // no-op guard — avoids resize churn
+    mainWindow.setContentSize(OVERLAY_WIDTH, h) // width pinned, never read back
   })
 }
 
@@ -268,13 +273,14 @@ function stopCapture(): PipelineStats {
 function createWindow(): void {
   const primary = screen.getPrimaryDisplay()
   const { workArea } = primary
-  const width = 340
+  const width = OVERLAY_WIDTH
   const height = 170 // initial; the renderer reports its real height and main hugs it.
 
   mainWindow = new BrowserWindow({
     width,
     height,
-    minWidth: 300,
+    minWidth: OVERLAY_WIDTH,
+    maxWidth: OVERLAY_WIDTH,
     minHeight: 48,
     x: workArea.x + workArea.width - width - 24,
     y: workArea.y + 24,

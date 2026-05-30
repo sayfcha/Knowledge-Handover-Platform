@@ -18,7 +18,7 @@ export function ConsentScreen({ permission, onAccept }: Props): JSX.Element {
   const macDenied = permission?.screen === 'denied' || permission?.screen === 'restricted'
 
   return (
-    <div className="flex flex-col rounded-2xl border border-white/10 bg-slate-950/55 p-4 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
+    <div className="flex flex-col rounded-2xl border border-white/10 bg-slate-950/35 p-4 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
       <div className="drag mb-3 flex items-center gap-2">
         <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />
         <h1 className="text-sm font-semibold">Relay Recorder — Consent</h1>

@@ -9,8 +9,12 @@ interface Props {
   onStop: () => void
 }
 
+// Dark translucent buttons with white text and just a faint colour cue (ring) per action.
 const BTN =
-  'flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-35'
+  'flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-white ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-30'
+const START = `${BTN} bg-emerald-950/50 ring-emerald-400/25 hover:bg-emerald-900/60`
+const PAUSE = `${BTN} bg-amber-950/50 ring-amber-300/25 hover:bg-amber-900/60`
+const STOP = `${BTN} bg-rose-950/50 ring-rose-400/25 hover:bg-rose-900/60`
 
 /** Start · Pause/Resume · Stop — all three always visible, enabled per capture state. */
 export function CaptureIndicator({ state, onStart, onPause, onResume, onStop }: Props): JSX.Element {
@@ -20,36 +24,21 @@ export function CaptureIndicator({ state, onStart, onPause, onResume, onStop }: 
 
   return (
     <div className="no-drag flex items-center gap-1.5">
-      <button
-        onClick={onStart}
-        disabled={!idle}
-        className={`${BTN} bg-emerald-500/85 text-white hover:bg-emerald-400`}
-      >
+      <button onClick={onStart} disabled={!idle} className={START}>
         Start
       </button>
 
       {paused ? (
-        <button
-          onClick={onResume}
-          className={`${BTN} bg-emerald-500/85 text-white hover:bg-emerald-400`}
-        >
+        <button onClick={onResume} className={START}>
           Resume
         </button>
       ) : (
-        <button
-          onClick={onPause}
-          disabled={!running}
-          className={`${BTN} bg-amber-400/90 text-slate-900 hover:bg-amber-300`}
-        >
+        <button onClick={onPause} disabled={!running} className={PAUSE}>
           Pause
         </button>
       )}
 
-      <button
-        onClick={onStop}
-        disabled={idle}
-        className={`${BTN} bg-rose-500/85 text-white hover:bg-rose-400`}
-      >
+      <button onClick={onStop} disabled={idle} className={STOP}>
         Stop
       </button>
     </div>

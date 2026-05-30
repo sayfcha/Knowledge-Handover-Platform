@@ -46,7 +46,7 @@ export function Overlay(props: Props): JSX.Element {
   const firstLine = lastEvent?.ocrBlocks.map((b) => b.text.trim()).find(Boolean)
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950/55 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950/35 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-2xl">
       {/* Slim header / drag handle */}
       <div className="drag flex items-center justify-between px-3 pt-2.5 pb-1.5">
         <div className="flex items-center gap-2">

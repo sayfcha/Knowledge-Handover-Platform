@@ -95,7 +95,7 @@ export default function App(): JSX.Element {
   let content: JSX.Element
   if (consent === null) {
     content = (
-      <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-6 text-sm text-slate-300 shadow-2xl backdrop-blur-2xl">
+      <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-slate-950/35 px-4 py-6 text-sm text-slate-300 shadow-2xl backdrop-blur-2xl">
         Loading…
       </div>
     )
