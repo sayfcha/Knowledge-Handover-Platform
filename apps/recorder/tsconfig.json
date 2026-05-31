@@ -1,0 +1,17 @@
+{
+  "//": "Editor-convenience config covering all sources. The authoritative typechecks run via `npm run typecheck:node` / `:web` against tsconfig.node.json / tsconfig.web.json. Not a `references` solution (those would require composite, which conflicts with noEmit here).",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "noEmit": true
+  },
+  "include": ["electron", "src", "shared"]
+}

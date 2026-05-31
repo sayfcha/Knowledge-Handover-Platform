@@ -1,0 +1,18 @@
+{
+  "name": "@relay/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Packages Relay (web + api) into a single self-contained Windows .exe.",
+  "scripts": {
+    "make": "node scripts/make.mjs",
+    "start": "node build/relay.cjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.1.1",
+    "esbuild": "^0.24.0"
+  }
+}

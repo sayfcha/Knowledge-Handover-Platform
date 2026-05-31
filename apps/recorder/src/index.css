@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/* Explicit content sources (renderer lives at the project root, not the default layout). */
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+
+html,
+body {
+  height: 100%;
+}
+
+/* #root is content-height (not forced 100%) so the overlay card can hug its content and the
+   frameless window resizes to match — keeps the glass card small by default. */
+#root {
+  height: auto;
+}
+
+body {
+  margin: 0;
+  /* Transparent so only the overlay card is visible (frameless, always-on-top window). */
+  background: transparent;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+}
+
+/* Window drag regions for the frameless overlay. */
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Recording indicator pulse. */
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+}
+.recording-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}

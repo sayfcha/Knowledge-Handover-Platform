@@ -1,0 +1,69 @@
+appId: com.relay.recorder
+productName: Relay Recorder
+copyright: Copyright © 2026 Start-Hack-Bangers
+
+directories:
+  buildResources: build
+  output: release
+
+# Keep wasm + worker assets as real files on disk. The tesseract.js worker/wasm and the
+# SQLite wasm binary must be loadable from the filesystem, so unpack them from the asar.
+# (get-windows is unpacked too because it shells out to a bundled platform binary.)
+asar: true
+asarUnpack:
+  - "**/*.node"
+  - node_modules/node-sqlite3-wasm/**
+  - node_modules/tesseract.js/**
+  - node_modules/tesseract.js-core/**
+  - node_modules/get-windows/**
+
+# Only negation patterns: electron-builder still includes everything (out/ + the
+# production node_modules with the native deps) and we just strip TS sources/configs.
+files:
+  - "!**/.vscode/*"
+  - "!{.editorconfig,.eslintrc.*,.prettierrc.*,.gitignore,README.md}"
+  - "!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}"
+  - "!electron.vite.config.{js,ts,mjs,cjs}"
+  - "!postcss.config.mjs"
+  - "!index.html"
+  - "!electron/**"
+  - "!src/**"
+  - "!shared/**"
+  - "!scripts/**"
+
+# Bundled English OCR model — shipped alongside the app so OCR runs fully offline.
+extraResources:
+  - from: resources/tessdata
+    to: tessdata
+    filter:
+      - "**/*"
+
+mac:
+  target:
+    - dmg
+  category: public.app-category.productivity
+  # Hardened runtime + entitlements are needed for the WASM JIT and unpacked native modules.
+  # NOTE: actually SIGNING the app for distribution requires a valid Apple Developer identity
+  # (set CSC_LINK / CSC_KEY_PASSWORD or sign manually). Without one, an unsigned dmg is produced.
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # macOS asks for Screen Recording permission on first capture; this string is shown there.
+  extendInfo:
+    NSScreenCaptureUsageDescription: >-
+      Relay Recorder captures your screen to document job workflows for knowledge transfer.
+    NSAppleEventsUsageDescription: >-
+      Relay Recorder reads the active window title to label captured workflow steps.
+
+win:
+  target:
+    - nsis
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+# Phase 1 is fully local: disable update publishing.
+publish: null

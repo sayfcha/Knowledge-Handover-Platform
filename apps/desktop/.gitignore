@@ -1,0 +1,4 @@
+node_modules
+build
+src/web.generated.ts
+.env
